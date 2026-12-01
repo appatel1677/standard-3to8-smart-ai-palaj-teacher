@@ -21,44 +21,84 @@ def get_pdf_font():
             return p
     try:
         urllib.request.urlretrieve(
-            "https://github.com/google/fonts/raw/main/ofl/notosansgujarati/NotoSansGujarati%5Bwdth%2Cwght%5D.ttf",
+            "[https://github.com/google/fonts/raw/main/ofl/notosansgujarati/NotoSansGujarati%5Bwdth%2Cwght%5D.ttf](https://github.com/google/fonts/raw/main/ofl/notosansgujarati/NotoSansGujarati%5Bwdth%2Cwght%5D.ttf)",
             "NotoSansGujarati-Regular.ttf"
         )
         return "NotoSansGujarati-Regular.ttf"
     except Exception:
         return None
 
+def make_svg_responsive(svg_code):
+    svg = svg_code.strip()
+    w_match = re.search(r'\bwidth=["\'](\d+(?:\.\d+)?)(?:px)?["\']', svg, flags=re.IGNORECASE)
+    h_match = re.search(r'\bheight=["\'](\d+(?:\.\d+)?)(?:px)?["\']', svg, flags=re.IGNORECASE)
+    w_val = float(w_match.group(1)) if w_match else 520.0
+    h_val = float(h_match.group(1)) if h_match else 340.0
+
+    if "viewbox" not in svg.lower():
+        svg = re.sub(r"<svg\b", f'<svg viewBox="0 0 {int(w_val)} {int(h_val)}"', svg, count=1, flags=re.IGNORECASE)
+
+    svg = re.sub(r'\bwidth=["\'][^"\']*["\']', 'width="100%"', svg, count=1, flags=re.IGNORECASE)
+    svg = re.sub(r'\bheight=["\'][^"\']*["\']', '', svg, count=1, flags=re.IGNORECASE)
+    if 'width="100%"' not in svg.lower():
+        svg = re.sub(r"<svg\b", '<svg width="100%"', svg, count=1, flags=re.IGNORECASE)
+
+    svg = re.sub(r"<svg\b", '<svg style="max-width:100%; height:auto; display:block; margin:auto;"', svg, count=1, flags=re.IGNORECASE)
+    return svg
+
 def svg_to_png_bytes(svg_code):
     try:
         import fitz
-        doc = fitz.open(stream=svg_code.encode("utf-8"), filetype="svg")
-        pix = doc[0].get_pixmap(dpi=160, alpha=False)
+        svg_clean = svg_code.strip()
+        if "xmlns=" not in svg_clean:
+            svg_clean = re.sub(r"<svg\b", '<svg xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"', svg_clean, count=1, flags=re.IGNORECASE)
+        doc = fitz.open(stream=svg_clean.encode("utf-8"), filetype="svg")
+        pix = doc[0].get_pixmap(dpi=180, alpha=False)
         return pix.tobytes("png")
     except Exception:
         return None
 
+def _clean_text_for_pdf(raw_text):
+    txt = re.sub(r"```(?:svg|xml|html)?\s*<svg[\s\S]*?</svg>\s*```", "", raw_text, flags=re.IGNORECASE)
+    txt = re.sub(r"<svg[\s\S]*?</svg>", "", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"```(?:map_json|village_map_json)[\s\S]*?```", "", txt)
+    txt = re.sub(r"```[a-zA-Z]*\n[\s\S]*?```", "", txt)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    txt = txt.replace("**", "").replace("###", "").replace("##", "").replace("* ", "• ")
+    txt = re.sub(r"[\U00010000-\U0010ffff]", "", txt)
+    return txt.strip()
+
 def build_pdf_bytes(messages):
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=14)
-    pdf.set_text_shaping(True)
+    try:
+        pdf.set_text_shaping(True)
+    except Exception:
+        pass
+
     font_path = get_pdf_font()
     base_font = "Gujarati" if font_path else "helvetica"
     if font_path:
         pdf.add_font("Gujarati", "", font_path)
         pdf.add_font("Gujarati", "B", font_path)
+
     pdf.add_page()
     pdf.set_font(base_font, "B", 15)
-    pdf.set_text_color(30, 58, 138)
-    pdf.cell(0, 10, "Standard 3 to 8 Smart AI Palaj Teacher - Classroom Notes", ln=True, align="C")
-    pdf.set_draw_color(147, 197, 253)
+    pdf.set_text_color(55, 48, 163)
+    pdf.cell(0, 10, "Standard 3 to 8 Smart AI Palaj Teacher - Classroom Notes", new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_draw_color(165, 180, 252)
     pdf.line(12, pdf.get_y(), 198, pdf.get_y())
-    pdf.ln(4)
+    pdf.ln(5)
 
     for m in messages:
         is_user = m["role"] == "user"
         pdf.set_font(base_font, "B", 11)
-        pdf.set_text_color(185, 28, 28) if is_user else pdf.set_text_color(15, 23, 42)
-        pdf.cell(0, 7, ("વિદ્યાર્થી / શિક્ષક પ્રશ્ન:" if is_user else "સ્માર્ટ AI શિક્ષક જવાબ:"), ln=True)
+        if is_user:
+            pdf.set_text_color(185, 28, 28)
+        else:
+            pdf.set_text_color(30, 27, 75)
+        header_lbl = "વિદ્યાર્થી / શિક્ષક પ્રશ્ન:" if is_user else "સ્માર્ટ AI શિક્ષક જવાબ:"
+        pdf.cell(0, 7, header_lbl, new_x="LMARGIN", new_y="NEXT")
 
         vis_bytes = m.get("map_bytes") or m.get("image_bytes")
         if not vis_bytes and m.get("math_svg"):
@@ -72,33 +112,42 @@ def build_pdf_bytes(messages):
             try:
                 pil_im = Image.open(io.BytesIO(vis_bytes)).convert("RGB")
                 img_buf = io.BytesIO()
-                pil_im.save(img_buf, format="JPEG", quality=88)
+                pil_im.save(img_buf, format="JPEG", quality=90)
                 img_buf.seek(0)
                 aspect = pil_im.height / max(pil_im.width, 1)
-                disp_w = 176
-                disp_h = min(disp_w * aspect, 125)
-                if pdf.get_y() + disp_h > 275:
+                disp_w = 174
+                disp_h = min(disp_w * aspect, 130)
+                if pdf.get_y() + disp_h > 272:
                     pdf.add_page()
-                pdf.image(img_buf, x=17, w=disp_w, h=disp_h)
-                pdf.ln(3)
+                pdf.image(img_buf, x=18, w=disp_w, h=disp_h)
+                pdf.ln(4)
             except Exception:
                 pass
 
         pdf.set_font(base_font, "", 10.5)
         pdf.set_text_color(30, 41, 59)
-        clean_txt = re.sub(r"```(?:svg|xml|html)?\s*<svg[\s\S]*?</svg>\s*```", "", m["content"], flags=re.IGNORECASE)
-        clean_txt = re.sub(r"<svg[\s\S]*?</svg>", "", clean_txt, flags=re.IGNORECASE)
-        clean_txt = re.sub(r"```(?:map_json|village_map_json)[\s\S]*?```", "", clean_txt)
-        clean_txt = re.sub(r"<[^>]+>", "", clean_txt)
-        clean_txt = clean_txt.replace("**", "").replace("###", "").replace("##", "").strip()
+        clean_txt = _clean_text_for_pdf(m.get("content", ""))
         if clean_txt:
-            pdf.multi_cell(0, 6.2, clean_txt)
+            for para in clean_txt.splitlines():
+                p_str = para.strip()
+                if p_str:
+                    try:
+                        pdf.multi_cell(0, 6.2, p_str, new_x="LMARGIN", new_y="NEXT")
+                    except Exception:
+                        safe_str = p_str.encode("latin-1", "ignore").decode("latin-1")
+                        if safe_str:
+                            pdf.multi_cell(0, 6.2, safe_str, new_x="LMARGIN", new_y="NEXT")
+                else:
+                    pdf.ln(2)
+
         pdf.ln(3)
         pdf.set_draw_color(226, 232, 240)
-        pdf.line(14, pdf.get_y(), 196, pdf.get_y())
+        if pdf.get_y() < 280:
+            pdf.line(14, pdf.get_y(), 196, pdf.get_y())
         pdf.ln(3)
 
-    return bytes(pdf.output(dest="S"))
+    out = pdf.output()
+    return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
 
 DISTRICT_EN_TO_GUJ = {
     "kachchh": ("કચ્છ", "kutch"), "kutch": ("કચ્છ", "kutch"),
@@ -190,7 +239,7 @@ def fetch_osm_real_boundary(place_query):
             pass
     try:
         q_enc = urllib.parse.quote(place_query)
-        url = f"https://nominatim.openstreetmap.org/search?q={q_enc}&format=geojson&polygon_geojson=1&limit=1"
+        url = f"[https://nominatim.openstreetmap.org/search?q=](https://nominatim.openstreetmap.org/search?q=){q_enc}&format=geojson&polygon_geojson=1&limit=1"
         req = urllib.request.Request(url, headers={"User-Agent": "PalajSmartSchoolTeacherApp/2.8 (education)"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -215,7 +264,7 @@ def fetch_osm_point(place_query):
             pass
     try:
         q_enc = urllib.parse.quote(place_query)
-        url = f"https://nominatim.openstreetmap.org/search?q={q_enc}&format=json&limit=1"
+        url = f"[https://nominatim.openstreetmap.org/search?q=](https://nominatim.openstreetmap.org/search?q=){q_enc}&format=json&limit=1"
         req = urllib.request.Request(url, headers={"User-Agent": "PalajSmartSchoolTeacherApp/2.8 (education)"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             arr = json.loads(resp.read().decode("utf-8"))
@@ -234,17 +283,17 @@ def load_real_geojson(kind="gujarat"):
     if kind == "gujarat":
         local_path = "geo_cache/gujarat_real_districts.geojson"
         urls = [
-            "https://raw.githubusercontent.com/geohacker/india/master/district/india_district.geojson",
-            "https://raw.githubusercontent.com/datameet/maps/master/Districts/Census_2011/2011_Dist.geojson",
+            "[https://raw.githubusercontent.com/geohacker/india/master/district/india_district.geojson](https://raw.githubusercontent.com/geohacker/india/master/district/india_district.geojson)",
+            "[https://raw.githubusercontent.com/datameet/maps/master/Districts/Census_2011/2011_Dist.geojson](https://raw.githubusercontent.com/datameet/maps/master/Districts/Census_2011/2011_Dist.geojson)",
         ]
     elif kind == "world":
         local_path = "geo_cache/world_countries.geojson"
-        urls = ["https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json"]
+        urls = ["[https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json](https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json)"]
     else:
         local_path = "geo_cache/india_real_states.geojson"
         urls = [
-            "https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson",
-            "https://raw.githubusercontent.com/Subhash9325/GeoJson-Data-of-Indian-States/master/Indian_States",
+            "[https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson](https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson)",
+            "[https://raw.githubusercontent.com/Subhash9325/GeoJson-Data-of-Indian-States/master/Indian_States](https://raw.githubusercontent.com/Subhash9325/GeoJson-Data-of-Indian-States/master/Indian_States)",
         ]
 
     if os.path.exists(local_path):
@@ -517,7 +566,7 @@ def render_textbook_map_png(spec, raw_query=""):
     map_ax.annotate("", xy=(0.95, 0.91), xytext=(0.95, 0.80), xycoords="axes fraction", textcoords="axes fraction", arrowprops=dict(arrowstyle="->", lw=2.2, color="#0F172A"))
 
     bg_ax.add_patch(patches.FancyBboxPatch((77.2, 5.5), 20.0, 82.0, boxstyle="round,pad=0.35", facecolor="#FFFFFF", edgecolor="#94A3B8", linewidth=1.3))
-    bg_ax.text(87.2, 84.8, "📌 સંજ્ઞા સૂચિ", ha="center", va="center", color="#1E3A8A", fontproperties=fp_sub)
+    bg_ax.text(87.2, 84.8, "📌 સંજ્ઞા સૂચિ", ha="center", va="center", color="#3730A3", fontproperties=fp_sub)
     bg_ax.plot([78.8, 95.6], [82.4, 82.4], color="#CBD5E1", linewidth=1)
 
     default_legends = {
@@ -540,12 +589,12 @@ def render_textbook_map_png(spec, raw_query=""):
 def build_math_fraction_svg(query_text):
     q = (query_text or "").translate(str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789")).lower()
     if "ત્રિકોણ" in q or "triangle" in q or "trikon" in q:
-        return '<svg width="100%" viewBox="0 0 520 290" xmlns="http://www.w3.org/2000/svg" style="max-height:290px; display:block; margin:auto;"><rect width="520" height="290" rx="12" fill="#FFFFFF"/><text x="260" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#1E3A8A">📐 ત્રિકોણની આકૃતિ અને તેના અંગો</text><polygon points="260,60 130,235 390,235" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="3"/><text x="260" y="48" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ A</text><text x="105" y="258" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ B</text><text x="415" y="258" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ C</text><text x="260" y="258" text-anchor="middle" font-size="13" font-weight="bold" fill="#0F172A">પાયો BC (૩ બાજુ, ૩ ખૂણા)</text></svg>'
+        return '<svg width="100%" viewBox="0 0 520 290" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="max-width:100%; height:auto; display:block; margin:auto;"><rect width="520" height="290" rx="12" fill="#FFFFFF"/><text x="260" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#3730A3">📐 ત્રિકોણની આકૃતિ અને તેના અંગો</text><polygon points="260,60 130,235 390,235" fill="#EEF2FF" stroke="#4338CA" stroke-width="3"/><text x="260" y="48" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ A</text><text x="105" y="258" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ B</text><text x="415" y="258" text-anchor="middle" font-size="14" font-weight="bold" fill="#DC2626">શિરોબિંદુ C</text><text x="260" y="258" text-anchor="middle" font-size="13" font-weight="bold" fill="#0F172A">પાયો BC (૩ બાજુ, ૩ ખૂણા)</text></svg>'
     if "ચોરસ" in q or "લંબચોરસ" in q or "square" in q or "rectangle" in q or "choras" in q:
         is_rect = "લંબચોરસ" in q or "rectangle" in q
         w = 240 if is_rect else 160
         x0 = 260 - w // 2
-        return f'<svg width="100%" viewBox="0 0 520 290" xmlns="http://www.w3.org/2000/svg" style="max-height:290px; display:block; margin:auto;"><rect width="520" height="290" rx="12" fill="#FFFFFF"/><text x="260" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#1E3A8A">📐 {"લંબચોરસ" if is_rect else "ચોરસ"} ની આકૃતિ</text><rect x="{x0}" y="68" width="{w}" height="155" fill="#DCFCE7" stroke="#15803D" stroke-width="3"/><text x="260" y="255" text-anchor="middle" font-size="13" font-weight="bold" fill="#15803D">દરેક ખૂણો ૯૦° (કાટખૂણો)</text></svg>'
+        return f'<svg width="100%" viewBox="0 0 520 290" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="max-width:100%; height:auto; display:block; margin:auto;"><rect width="520" height="290" rx="12" fill="#FFFFFF"/><text x="260" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#3730A3">📐 {"લંબચોરસ" if is_rect else "ચોરસ"} ની આકૃતિ</text><rect x="{x0}" y="68" width="{w}" height="155" fill="#EEF2FF" stroke="#4338CA" stroke-width="3"/><text x="260" y="255" text-anchor="middle" font-size="13" font-weight="bold" fill="#3730A3">દરેક ખૂણો ૯૦° (કાટખૂણો)</text></svg>'
 
     word_to_num = {"બે": 2, "2": 2, "ત્રણ": 3, "3": 3, "ચાર": 4, "4": 4, "પાંચ": 5, "5": 5, "છ": 6, "6": 6, "સાત": 7, "7": 7, "આઠ": 8, "8": 8}
     total_parts = 3
@@ -572,12 +621,12 @@ def build_math_fraction_svg(query_text):
     for i in range(disp_den):
         a1, a2 = -90 + (360.0 / disp_den) * i, -90 + (360.0 / disp_den) * (i + 1)
         x1, y1, x2, y2 = cx2 + r * math.cos(math.radians(a1)), cy2 + r * math.sin(math.radians(a1)), cx2 + r * math.cos(math.radians(a2)), cy2 + r * math.sin(math.radians(a2))
-        fill_c, txt_c = ("#2563EB", "#FFFFFF") if i < disp_num else ("#F1F5F9", "#334155")
+        fill_c, txt_c = ("#4338CA", "#FFFFFF") if i < disp_num else ("#F1F5F9", "#334155")
         right_slices.append(f'<path d="M {cx2},{cy2} L {x1:.1f},{y1:.1f} A {r},{r} 0 {1 if (a2-a1)>180 else 0},1 {x2:.1f},{y2:.1f} Z" fill="{fill_c}" stroke="#1E293B" stroke-width="2.2"/>' if disp_den > 1 else f'<circle cx="{cx2}" cy="{cy2}" r="{r}" fill="{fill_c}" stroke="#1E293B" stroke-width="2.2"/>')
         mid_a = math.radians((a1 + a2) / 2)
         right_slices.append(f'<text x="{cx2 + (r * 0.55) * math.cos(mid_a):.1f}" y="{cy2 + (r * 0.55) * math.sin(mid_a):.1f}" text-anchor="middle" dominant-baseline="middle" font-size="14" font-weight="bold" fill="{txt_c}">1/{disp_den}</text>')
 
-    return f'<svg width="100%" viewBox="0 0 600 330" xmlns="http://www.w3.org/2000/svg" style="max-height:330px; display:block; margin:auto;"><rect width="600" height="330" rx="12" fill="#FFFFFF"/><text x="300" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#1E3A8A">📐 ગણિત આકૃતિ: વર્તુળના {total_parts} ભાગ અને {num}/{den} અપૂર્ણાંક</text>{"".join(left_slices)}<text x="{cx}" y="295" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">૧. વર્તુળના {total_parts} સમાન ભાગ</text>{"".join(right_slices)}<text x="{cx2}" y="295" text-anchor="middle" font-size="14" font-weight="bold" fill="#1D4ED8">૨. રંગીન ભાગ = {num}/{den}</text></svg>'
+    return f'<svg width="100%" viewBox="0 0 600 330" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)" style="max-width:100%; height:auto; display:block; margin:auto;"><rect width="600" height="330" rx="12" fill="#FFFFFF"/><text x="300" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#3730A3">📐 ગણિત આકૃતિ: વર્તુળના {total_parts} ભાગ અને {num}/{den} અપૂર્ણાંક</text>{"".join(left_slices)}<text x="{cx}" y="295" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">૧. વર્તુળના {total_parts} સમાન ભાગ</text>{"".join(right_slices)}<text x="{cx2}" y="295" text-anchor="middle" font-size="14" font-weight="bold" fill="#4338CA">૨. રંગીન ભાગ = {num}/{den}</text></svg>'
 
 def detect_default_map_spec(query_text):
     q = (query_text or "").lower()
@@ -630,14 +679,16 @@ def render_message_with_visuals(content, image_bytes=None, msg_idx=0, math_svg=N
         )
 
     if math_svg and not final_img:
-        components.html(f'<div style="background:#FFFFFF; border-radius:12px; padding:8px; text-align:center; border:2px solid #93C5FD;">{math_svg}</div>', height=330, scrolling=False)
+        resp_math = make_svg_responsive(math_svg)
+        components.html(f'<div style="background:#FFFFFF; border-radius:12px; padding:8px; text-align:center; border:2px solid #C7D2FE; width:100%; box-sizing:border-box;">{resp_math}</div>', height=340, scrolling=False)
 
     clean = re.sub(r"```(?:svg|xml|html)?\s*(<svg[\s\S]*?</svg>)\s*```", r"\1", clean_text, flags=re.IGNORECASE)
     if "<svg" in clean.lower() and "</svg>" in clean.lower():
         for part in re.split(r"(<svg[\s\S]*?</svg>)", clean, flags=re.IGNORECASE):
             if part.strip().lower().startswith("<svg"):
                 if not final_img and not math_svg:
-                    components.html(f'<div style="background:#FFFFFF; border-radius:12px; padding:8px; text-align:center; border:2px solid #93C5FD;">{part}</div>', height=350, scrolling=False)
+                    resp_svg = make_svg_responsive(part)
+                    components.html(f'<div style="background:#FFFFFF; border-radius:12px; padding:8px; text-align:center; border:2px solid #C7D2FE; width:100%; box-sizing:border-box;">{resp_svg}</div>', height=360, scrolling=False)
             elif part.strip():
                 st.markdown(part)
     else:

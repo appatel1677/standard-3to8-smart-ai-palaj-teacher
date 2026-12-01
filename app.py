@@ -1,4 +1,5 @@
 ﻿import streamlit as st
+import streamlit.components.v1 as components
 import json, os, io, re
 from PIL import Image
 
@@ -23,7 +24,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Load external CSS file
 if os.path.exists("style.css"):
     with open("style.css", "r", encoding="utf-8") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
@@ -221,6 +221,8 @@ defaults = {
     "messages": [], "chat_sessions": [], "active_session_idx": None,
     "mcq_questions": None, "mcq_user_answers": {}, "mcq_checked": False,
     "draft_text": "", "mic_open": False, "audio_counter": 0, "input_version": 0,
+    "trigger_picker": None,
+    "uploader_ver": 0,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -238,13 +240,83 @@ def sync_current_session():
         st.session_state.chat_sessions.insert(0, {"title": title, "messages": list(st.session_state.messages)})
         st.session_state.active_session_idx = 0
 
+# Single Completely Hidden File Uploader (CSS :has(#palaj-hidden-uploader-anchor) hides this entire block off-screen)
+up_key = f"palaj_single_up_{st.session_state.uploader_ver}"
+with st.container():
+    st.markdown('<div id="palaj-hidden-uploader-anchor"></div>', unsafe_allow_html=True)
+    _ = st.file_uploader("attach", type=["png", "jpg", "jpeg", "webp", "pdf", "txt"], key=up_key, label_visibility="collapsed")
+
+attached_file = st.session_state.get(up_key)
+
+# Trigger OS/Mobile Camera, Gallery, or File Picker immediately on icon click
+if st.session_state.trigger_picker:
+    mode = st.session_state.trigger_picker
+    st.session_state.trigger_picker = None
+    capture_js = (
+        'inp.setAttribute("capture", "environment"); inp.setAttribute("accept", "image/*");'
+        if mode == "camera"
+        else (
+            'inp.removeAttribute("capture"); inp.setAttribute("accept", "image/*");'
+            if mode == "gallery"
+            else 'inp.removeAttribute("capture"); inp.setAttribute("accept", ".pdf,.txt,image/*");'
+        )
+    )
+    components.html(f"""
+    <script>
+    setTimeout(function() {{
+        const doc = window.parent.document;
+        const inp = doc.querySelector('[data-testid="stFileUploader"] input[type="file"]');
+        if (inp) {{
+            {capture_js}
+            inp.click();
+        }}
+    }}, 60);
+    </script>
+    """, height=0)
+
+# Header (Indigo-Blue-Purple Gradient at Top)
+st.markdown('<div class="slim-header">📚 Standard 3 to 8 Smart AI Palaj Teacher</div>', unsafe_allow_html=True)
+
+# Unified Gemini-style Bottom Input Bar
+with st.container():
+    st.markdown('<div id="palaj-input-anchor"></div>', unsafe_allow_html=True)
+    col_plus, col_in, col_mic, col_send = st.columns([1, 8, 1, 1], vertical_alignment="center")
+    with col_plus:
+        with st.popover("➕", help="કેમેરા, ગેલેરી અથવા ફાઈલ"):
+            ic1, ic2, ic3 = st.columns(3)
+            if ic1.button("📷", key="ico_cam", help="કેમેરા"):
+                st.session_state.trigger_picker = "camera"
+                st.rerun()
+            if ic2.button("🖼️", key="ico_gal", help="ગેલેરી"):
+                st.session_state.trigger_picker = "gallery"
+                st.rerun()
+            if ic3.button("📄", key="ico_fil", help="ફાઈલ"):
+                st.session_state.trigger_picker = "files"
+                st.rerun()
+    with col_in:
+        user_text = st.text_area(
+            "પ્રશ્ન...",
+            value=st.session_state.draft_text,
+            key=f"chat_box_{st.session_state.input_version}",
+            height=40,
+            placeholder="ASK PALAJ TEACHER",
+            label_visibility="collapsed"
+        )
+        st.session_state.draft_text = user_text
+    with col_mic:
+        if st.button("🎤", key="real_mic_btn", help="બોલીને લખો"):
+            st.session_state.mic_open = not st.session_state.mic_open
+            st.rerun()
+    with col_send:
+        send_clicked = st.button("➤", type="primary", key="real_send_btn", help="મોકલો")
+
+quick_action = None
 with st.sidebar:
     st.markdown("### 🎓 સ્માર્ટ AI શિક્ષક")
     raw_keys = st.secrets.get("GEMINI_API_KEYS") or os.environ.get("GEMINI_API_KEYS") or st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or ""
     api_keys = [k.strip().strip("\"'") for k in str(raw_keys).split(",") if k.strip()]
     model_choice = st.selectbox("🤖 AI મોડેલ:", ACTIVE_MODELS)
 
-    quick_action = None
     c1, c2 = st.columns(2)
     if c1.button("📖 સારાંશ", use_container_width=True): quick_action = "summary"
     if c1.button("📝 MCQ ટેસ્ટ", use_container_width=True): quick_action = "mcq"
@@ -260,6 +332,7 @@ with st.sidebar:
         st.session_state.mcq_user_answers = {}
         st.session_state.mcq_checked = False
         st.session_state.draft_text = ""
+        st.session_state.uploader_ver += 1
         st.session_state.input_version += 1
         st.rerun()
 
@@ -274,45 +347,10 @@ with st.sidebar:
                 st.session_state.mcq_checked = False
                 st.rerun()
 
-    if st.session_state.messages:
-        st.divider()
-        _ = st.download_button(
-            "📄 PDF નોટ્સ (નકશા/ચાર્ટ સહિત)",
-            data=build_pdf_bytes(st.session_state.messages),
-            file_name="palaj_classroom_notes.pdf",
-            mime="application/pdf",
-            use_container_width=True
-        )
-
-st.markdown('<div class="slim-header">📚 Standard 3 to 8 Smart AI Palaj Teacher</div>', unsafe_allow_html=True)
-
-attached_file = st.session_state.get("bottom_uploader") or st.session_state.get("bottom_camera")
-with st.container():
-    st.markdown('<div id="palaj-input-anchor"></div>', unsafe_allow_html=True)
-    col_plus, col_in, col_mic, col_send = st.columns([1, 8, 1, 1], vertical_alignment="bottom")
-    with col_plus:
-        with st.popover("➕"):
-            _ = st.file_uploader("📁 ગેલેરી / PDF પસંદ કરો", key="bottom_uploader")
-            _ = st.camera_input("📸 કેમેરાથી ફોટો પાડો", key="bottom_camera")
-    with col_in:
-        user_text = st.text_area(
-            "પ્રશ્ન...",
-            value=st.session_state.draft_text,
-            key=f"chat_box_{st.session_state.input_version}",
-            height=46,
-            placeholder="ASK PALAJ TEACHER",
-            label_visibility="collapsed"
-        )
-        st.session_state.draft_text = user_text
-    with col_mic:
-        if st.button("🎤", key="real_mic_btn", help="બોલીને લખો"):
-            st.session_state.mic_open = not st.session_state.mic_open
-            st.rerun()
-    with col_send:
-        send_clicked = st.button("➤", type="primary", key="real_send_btn", help="મોકલો")
+    sidebar_pdf_slot = st.empty()
 
 if send_clicked and (user_text.strip() or attached_file):
-    st.session_state.messages.append({"role": "user", "content": user_text.strip() or "[કેમેરા / ફાઈલ સંલગ્ન છે]"})
+    st.session_state.messages.append({"role": "user", "content": user_text.strip() or "[ફોટો / ફાઈલ સંલગ્ન છે]"})
     sync_current_session()
     st.session_state.draft_text = ""
     st.session_state.input_version += 1
@@ -327,6 +365,7 @@ if quick_action:
     st.session_state.messages.append({"role": "user", "content": prompts[quick_action]})
     sync_current_session()
 
+# Chat History Display
 for idx_m, m in enumerate(st.session_state.messages):
     with st.chat_message(m["role"]):
         render_message_with_visuals(
@@ -350,6 +389,7 @@ if st.session_state.mcq_questions:
         score = sum(1 for i, q in enumerate(st.session_state.mcq_questions) if st.session_state.mcq_user_answers.get(i) == q["answer"])
         st.success(f"🎯 તમારો સ્કોર: **{score} / {len(st.session_state.mcq_questions)}**")
 
+# Voice Recording Compact Bar
 if st.session_state.mic_open:
     with st.container(border=True):
         audio_val = st.audio_input("રેકોર્ડ", key=f"mob_rec_{st.session_state.audio_counter}")
@@ -362,20 +402,20 @@ if st.session_state.mic_open:
                 st.session_state.input_version += 1
             st.rerun()
 
+# Compact Thumbnail Preview when file/photo is attached
 if attached_file:
     with st.container(border=True):
-        c_img, c_txt, c_rm = st.columns([1, 6, 1])
+        c_img, c_txt, c_rm = st.columns([1, 7, 1], vertical_alignment="center")
         try:
-            c_img.image(Image.open(io.BytesIO(attached_file.getvalue())), width=45)
+            c_img.image(Image.open(io.BytesIO(attached_file.getvalue())), width=42)
         except Exception:
-            c_img.markdown("📎")
-        c_txt.caption(f"📎 સંલગ્ન ફાઈલ / કેમેરા ફોટો: {getattr(attached_file, 'name', 'Camera Photo')}")
-        if c_rm.button("❌", key="rm_att_btn"):
-            for key_name in ("bottom_uploader", "bottom_camera"):
-                if key_name in st.session_state:
-                    del st.session_state[key_name]
+            c_img.markdown("📄")
+        c_txt.caption(f"📎 {getattr(attached_file, 'name', 'Attached File')}")
+        if c_rm.button("✖", key="rm_att_btn"):
+            st.session_state.uploader_ver += 1
             st.rerun()
 
+# Generate AI Response
 if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
     clean_q = st.session_state.messages[-1]["content"].strip()
     with st.chat_message("assistant"):
@@ -383,16 +423,13 @@ if st.session_state.messages and st.session_state.messages[-1]["role"] == "user"
             st.error("⚠️ Secrets માં GEMINI_API_KEY દાખલ કરો.")
         else:
             user_att_parts = []
-            att = st.session_state.get("bottom_uploader") or st.session_state.get("bottom_camera")
-            if att:
-                fb = att.getvalue()
-                if getattr(att, "type", "") == "application/pdf":
+            if attached_file:
+                fb = attached_file.getvalue()
+                if getattr(attached_file, "type", "") == "application/pdf":
                     user_att_parts.append(types.Part.from_bytes(data=fb, mime_type="application/pdf"))
                 else:
                     user_att_parts.append(Image.open(io.BytesIO(fb)))
-            for key_name in ("bottom_uploader", "bottom_camera"):
-                if key_name in st.session_state:
-                    del st.session_state[key_name]
+                st.session_state.uploader_ver += 1
 
             grade, subject, local_pdf_paths = resolve_grade_subject_and_pdfs(clean_q, syllabus_data)
             is_map_q = wants_map(clean_q)
@@ -423,14 +460,14 @@ if st.session_state.messages and st.session_state.messages[-1]["role"] == "user"
             elif is_drawing_q and generated_img_bytes:
                 visual_instruction = "\n**મહત્વની સૂચના:** સિસ્ટમ દ્વારા ઉપર રંગીન ચિત્ર પહેલેથી જ દર્શાવવામાં આવ્યું છે! સીધો જ આ ચિત્ર વિશે વિદ્યાર્થીઓને ગમે તેવો સરળ અને મુદ્દાસર પરિચય આપો."
             elif is_drawing_q and not generated_img_bytes:
-                visual_instruction = '\n**મહત્વની સૂચના:** તમારે જવાબમાં સૌથી પહેલા એકદમ સુંદર, રંગીન અને વિગતવાર `<svg width="520" height="350" viewBox="0 0 520 350" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"><rect width="520" height="350" fill="#FFFFFF"/>...</svg>` ચિત્ર/આકૃતિ દોરવી જ પડશે.'
+                visual_instruction = '\n**મહત્વની સૂચના:** તમારે જવાબમાં સૌથી પહેલા એકદમ સુંદર, રંગીન અને વિગતવાર `<svg width="100%" viewBox="0 0 520 350" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"><rect width="520" height="350" fill="#FFFFFF"/>...</svg>` ચિત્ર/આકૃતિ દોરવી જ પડશે.'
 
             sys_prompt = f"તમે ધોરણ 3 થી 8 ના વિદ્યાર્થીઓ અને શિક્ષકો માટેના ઝડપી અને નિષ્ણાત AI સહાયક છો. જવાબ શુદ્ધ ગુજરાતીમાં, ટૂંકમાં અને મુદ્દાસર આપો.{visual_instruction}"
             prompt_text = f"{sys_prompt}\n\n{recent_hist}\nપ્રશ્ન: {clean_q}"
 
             placeholder = st.empty()
             placeholder.markdown("⚡ *જવાબ તૈયાર થઈ રહ્યો છે...*")
-            answer_text, success, last_err = "", False, None
+            answer_text, success, last_err, computed_map_bytes = "", False, None, None
 
             for key in api_keys:
                 client = get_cached_client(key)
@@ -468,7 +505,20 @@ if st.session_state.messages and st.session_state.messages[-1]["role"] == "user"
                 if quick_action == "mcq" and st.session_state.mcq_questions is None:
                     if parsed := parse_mcq(answer_text):
                         st.session_state.mcq_questions = parsed
-                    st.rerun()
+                st.rerun()
             else:
                 placeholder.empty()
                 st.error(f"❌ {format_friendly_error(last_err)}")
+
+# Render Sidebar PDF Download Button AFTER AI response & map_bytes are saved!
+if st.session_state.messages:
+    with sidebar_pdf_slot.container():
+        st.divider()
+        _ = st.download_button(
+            "📄 PDF નોટ્સ (નકશા/ચાર્ટ સહિત)",
+            data=build_pdf_bytes(st.session_state.messages),
+            file_name="palaj_classroom_notes.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+            key=f"dl_pdf_btn_{len(st.session_state.messages)}"
+        )
