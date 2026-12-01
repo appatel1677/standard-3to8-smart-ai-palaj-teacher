@@ -1,5 +1,4 @@
 ﻿import streamlit as st
-import streamlit.components.v1 as components
 import json, os, io, re
 from PIL import Image
 
@@ -221,7 +220,7 @@ defaults = {
     "messages": [], "chat_sessions": [], "active_session_idx": None,
     "mcq_questions": None, "mcq_user_answers": {}, "mcq_checked": False,
     "draft_text": "", "mic_open": False, "audio_counter": 0, "input_version": 0,
-    "trigger_picker": None,
+    "active_tool": None, # None, 'camera', 'gallery', 'files'
     "uploader_ver": 0,
 }
 for k, v in defaults.items():
@@ -240,58 +239,90 @@ def sync_current_session():
         st.session_state.chat_sessions.insert(0, {"title": title, "messages": list(st.session_state.messages)})
         st.session_state.active_session_idx = 0
 
-# Single Completely Hidden File Uploader (CSS :has(#palaj-hidden-uploader-anchor) hides this entire block off-screen)
-up_key = f"palaj_single_up_{st.session_state.uploader_ver}"
-with st.container():
-    st.markdown('<div id="palaj-hidden-uploader-anchor"></div>', unsafe_allow_html=True)
-    _ = st.file_uploader("attach", type=["png", "jpg", "jpeg", "webp", "pdf", "txt"], key=up_key, label_visibility="collapsed")
+cam_key = f"cam_file_{st.session_state.uploader_ver}"
+gal_key = f"gal_file_{st.session_state.uploader_ver}"
+fil_key = f"doc_file_{st.session_state.uploader_ver}"
 
-attached_file = st.session_state.get(up_key)
+attached_file = (
+    st.session_state.get(cam_key)
+    or st.session_state.get(gal_key)
+    or st.session_state.get(fil_key)
+)
 
-# Trigger OS/Mobile Camera, Gallery, or File Picker immediately on icon click
-if st.session_state.trigger_picker:
-    mode = st.session_state.trigger_picker
-    st.session_state.trigger_picker = None
-    capture_js = (
-        'inp.setAttribute("capture", "environment"); inp.setAttribute("accept", "image/*");'
-        if mode == "camera"
-        else (
-            'inp.removeAttribute("capture"); inp.setAttribute("accept", "image/*");'
-            if mode == "gallery"
-            else 'inp.removeAttribute("capture"); inp.setAttribute("accept", ".pdf,.txt,image/*");'
-        )
-    )
-    components.html(f"""
-    <script>
-    setTimeout(function() {{
-        const doc = window.parent.document;
-        const inp = doc.querySelector('[data-testid="stFileUploader"] input[type="file"]');
-        if (inp) {{
-            {capture_js}
-            inp.click();
-        }}
-    }}, 60);
-    </script>
-    """, height=0)
-
-# Header (Indigo-Blue-Purple Gradient at Top)
+# Header
 st.markdown('<div class="slim-header">📚 Standard 3 to 8 Smart AI Palaj Teacher</div>', unsafe_allow_html=True)
 
-# Unified Gemini-style Bottom Input Bar
+# Unified Bottom Input Bar (Single Box for Mobile & Desktop: + | Text | Mic | Send)
 with st.container():
     st.markdown('<div id="palaj-input-anchor"></div>', unsafe_allow_html=True)
+
+    # 1) Voice Recorder directly attached inside top of input box when Mic clicked
+    if st.session_state.mic_open:
+        c_mic_lbl, c_mic_cls = st.columns([8, 2], vertical_alignment="center")
+        c_mic_lbl.caption("🎙️ નીચે માઈક દબાવીને ગુજરાતીમાં બોલો:")
+        if c_mic_cls.button("✖", key="close_mic_btn"):
+            st.session_state.mic_open = False
+            st.rerun()
+        audio_val = st.audio_input("રેકોર્ડ", key=f"mob_rec_{st.session_state.audio_counter}", label_visibility="collapsed")
+        if audio_val is not None:
+            raw_keys_tmp = st.secrets.get("GEMINI_API_KEYS") or os.environ.get("GEMINI_API_KEYS") or st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or ""
+            keys_tmp = [k.strip().strip("\"'") for k in str(raw_keys_tmp).split(",") if k.strip()]
+            spoken, err_msg = transcribe_gujarati(audio_val, keys_tmp)
+            st.session_state.audio_counter += 1
+            st.session_state.mic_open = False
+            if spoken:
+                st.session_state.draft_text = f"{st.session_state.draft_text} {spoken}".strip()
+                st.session_state.input_version += 1
+            elif err_msg:
+                st.warning(err_msg)
+            st.rerun()
+
+    # 2) Gallery or File Uploader inside top of input box when clicked
+    if st.session_state.active_tool == "gallery" and not attached_file:
+        c_gl, c_gc = st.columns([8, 2], vertical_alignment="center")
+        c_gl.caption("🖼️ ગેલેરીમાંથી ફોટો પસંદ કરો:")
+        if c_gc.button("✖", key="cls_gal_btn"):
+            st.session_state.active_tool = None
+            st.rerun()
+        _ = st.file_uploader("Gallery", type=["png", "jpg", "jpeg", "webp"], key=gal_key, label_visibility="collapsed")
+
+    elif st.session_state.active_tool == "files" and not attached_file:
+        c_fl, c_fc = st.columns([8, 2], vertical_alignment="center")
+        c_fl.caption("📄 PDF / ફાઈલ પસંદ કરો:")
+        if c_fc.button("✖", key="cls_fil_btn"):
+            st.session_state.active_tool = None
+            st.rerun()
+        _ = st.file_uploader("Files", type=["pdf", "txt"], key=fil_key, label_visibility="collapsed")
+
+    # 3) Attached File Thumbnail inside top of input box
+    if attached_file:
+        c_img, c_txt, c_rm = st.columns([1.2, 7.3, 1.5], vertical_alignment="center")
+        try:
+            c_img.image(Image.open(io.BytesIO(attached_file.getvalue())), width=36)
+        except Exception:
+            c_img.markdown("📄")
+        c_txt.caption(f"📎 {getattr(attached_file, 'name', 'Camera Photo')[:26]}")
+        if c_rm.button("✖", key="rm_att_btn"):
+            st.session_state.uploader_ver += 1
+            st.session_state.active_tool = None
+            st.rerun()
+
+    # 4) Main Single Row: [ + ] [ Text Input ] [ Mic ] [ Send ]
     col_plus, col_in, col_mic, col_send = st.columns([1, 8, 1, 1], vertical_alignment="center")
     with col_plus:
-        with st.popover("➕", help="કેમેરા, ગેલેરી અથવા ફાઈલ"):
+        with st.popover("➕", help="કેમેરા, ગેલેરી, ફાઈલ"):
             ic1, ic2, ic3 = st.columns(3)
             if ic1.button("📷", key="ico_cam", help="કેમેરા"):
-                st.session_state.trigger_picker = "camera"
+                st.session_state.active_tool = "camera"
+                st.session_state.mic_open = False
                 st.rerun()
             if ic2.button("🖼️", key="ico_gal", help="ગેલેરી"):
-                st.session_state.trigger_picker = "gallery"
+                st.session_state.active_tool = "gallery"
+                st.session_state.mic_open = False
                 st.rerun()
             if ic3.button("📄", key="ico_fil", help="ફાઈલ"):
-                st.session_state.trigger_picker = "files"
+                st.session_state.active_tool = "files"
+                st.session_state.mic_open = False
                 st.rerun()
     with col_in:
         user_text = st.text_area(
@@ -306,6 +337,7 @@ with st.container():
     with col_mic:
         if st.button("🎤", key="real_mic_btn", help="બોલીને લખો"):
             st.session_state.mic_open = not st.session_state.mic_open
+            st.session_state.active_tool = None
             st.rerun()
     with col_send:
         send_clicked = st.button("➤", type="primary", key="real_send_btn", help="મોકલો")
@@ -332,6 +364,8 @@ with st.sidebar:
         st.session_state.mcq_user_answers = {}
         st.session_state.mcq_checked = False
         st.session_state.draft_text = ""
+        st.session_state.active_tool = None
+        st.session_state.mic_open = False
         st.session_state.uploader_ver += 1
         st.session_state.input_version += 1
         st.rerun()
@@ -349,10 +383,26 @@ with st.sidebar:
 
     sidebar_pdf_slot = st.empty()
 
+# Full-Screen Camera Modal (When Camera icon clicked — opens full width without gallery above it!)
+if st.session_state.active_tool == "camera" and not attached_file:
+    with st.container(border=True):
+        st.markdown('<div id="palaj-full-camera"></div>', unsafe_allow_html=True)
+        c_cam_t, c_cam_x = st.columns([8, 2], vertical_alignment="center")
+        c_cam_t.markdown("#### 📷 કેમેરા")
+        if c_cam_x.button("✖ બંધ", key="close_cam_modal", use_container_width=True):
+            st.session_state.active_tool = None
+            st.rerun()
+        cam_shot = st.camera_input("ફોટો પાડો", key=cam_key, label_visibility="collapsed")
+        if cam_shot is not None:
+            st.session_state.active_tool = None
+            st.rerun()
+
 if send_clicked and (user_text.strip() or attached_file):
     st.session_state.messages.append({"role": "user", "content": user_text.strip() or "[ફોટો / ફાઈલ સંલગ્ન છે]"})
     sync_current_session()
     st.session_state.draft_text = ""
+    st.session_state.active_tool = None
+    st.session_state.mic_open = False
     st.session_state.input_version += 1
     st.rerun()
 
@@ -365,7 +415,7 @@ if quick_action:
     st.session_state.messages.append({"role": "user", "content": prompts[quick_action]})
     sync_current_session()
 
-# Chat History Display
+# Chat History
 for idx_m, m in enumerate(st.session_state.messages):
     with st.chat_message(m["role"]):
         render_message_with_visuals(
@@ -388,32 +438,6 @@ if st.session_state.mcq_questions:
     if st.session_state.mcq_checked:
         score = sum(1 for i, q in enumerate(st.session_state.mcq_questions) if st.session_state.mcq_user_answers.get(i) == q["answer"])
         st.success(f"🎯 તમારો સ્કોર: **{score} / {len(st.session_state.mcq_questions)}**")
-
-# Voice Recording Compact Bar
-if st.session_state.mic_open:
-    with st.container(border=True):
-        audio_val = st.audio_input("રેકોર્ડ", key=f"mob_rec_{st.session_state.audio_counter}")
-        if audio_val is not None:
-            spoken, _ = transcribe_gujarati(audio_val, api_keys, preferred_model=model_choice)
-            st.session_state.audio_counter += 1
-            st.session_state.mic_open = False
-            if spoken:
-                st.session_state.draft_text = f"{st.session_state.draft_text} {spoken}".strip()
-                st.session_state.input_version += 1
-            st.rerun()
-
-# Compact Thumbnail Preview when file/photo is attached
-if attached_file:
-    with st.container(border=True):
-        c_img, c_txt, c_rm = st.columns([1, 7, 1], vertical_alignment="center")
-        try:
-            c_img.image(Image.open(io.BytesIO(attached_file.getvalue())), width=42)
-        except Exception:
-            c_img.markdown("📄")
-        c_txt.caption(f"📎 {getattr(attached_file, 'name', 'Attached File')}")
-        if c_rm.button("✖", key="rm_att_btn"):
-            st.session_state.uploader_ver += 1
-            st.rerun()
 
 # Generate AI Response
 if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
@@ -510,7 +534,6 @@ if st.session_state.messages and st.session_state.messages[-1]["role"] == "user"
                 placeholder.empty()
                 st.error(f"❌ {format_friendly_error(last_err)}")
 
-# Render Sidebar PDF Download Button AFTER AI response & map_bytes are saved!
 if st.session_state.messages:
     with sidebar_pdf_slot.container():
         st.divider()
