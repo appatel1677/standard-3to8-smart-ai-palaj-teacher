@@ -53,22 +53,70 @@ body,
     padding-right: 0.75rem !important;
 }
 
+/* Keep Header & Theme Icon in 1 row on both Desktop & Mobile */
+.block-container>div[data-testid="stVerticalBlock"]>div[data-testid="stHorizontalBlock"]:first-of-type {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-bottom: 12px !important;
+}
+
+.block-container>div[data-testid="stVerticalBlock"]>div[data-testid="stHorizontalBlock"]:first-of-type>div:nth-child(1) {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+
+.block-container>div[data-testid="stVerticalBlock"]>div[data-testid="stHorizontalBlock"]:first-of-type>div:nth-child(2) {
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    max-width: 44px !important;
+}
+
 /* Indigo-Blue-Purple Gradient Header */
 .slim-header {
     background: linear-gradient(135deg, #312E81 0%, #4338CA 50%, #6366F1 100%);
     color: #FFFFFF;
-    padding: 11px 16px;
+    padding: 11px 14px;
     border-radius: 14px;
     text-align: center;
-    font-size: 1.06rem;
+    font-size: 1.05rem;
     font-weight: 700;
     letter-spacing: 0.3px;
     box-shadow: 0 4px 14px rgba(67, 56, 202, 0.25);
     border: 1px solid rgba(255, 255, 255, 0.22);
-    margin-top: 0px !important;
-    margin-bottom: 14px;
+    margin: 0 !important;
     width: 100%;
     box-sizing: border-box;
+}
+
+/* Right-Side Theme Icon Button */
+div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-theme-btn)>div.element-container:first-child {
+    display: none !important;
+}
+
+div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-theme-btn) [data-testid="stPopover"] button {
+    width: 42px !important;
+    min-width: 42px !important;
+    max-width: 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    border-radius: 50% !important;
+    padding: 0 !important;
+    font-size: 19px !important;
+    background: #EEF2FF !important;
+    color: #3730A3 !important;
+    border: 1px solid #C7D2FE !important;
+    box-shadow: 0 2px 8px rgba(67, 56, 202, 0.15) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-theme-btn) [data-testid="stPopover"] button svg,
+div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-theme-btn) [data-testid="stPopover"] button span:last-child:has(svg) {
+    display: none !important;
 }
 
 .book-badge {
@@ -186,7 +234,6 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anch
     display: none !important;
 }
 
-/* Keep the last horizontal row (+ | Input | Mic | Send) strictly in 1 horizontal line */
 div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anchor)>div[data-testid="stHorizontalBlock"]:last-of-type {
     display: flex !important;
     flex-direction: row !important;
@@ -215,7 +262,6 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anch
     width: auto !important;
 }
 
-/* Clean transparent textarea inside the single pill box */
 div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anchor) textarea {
     min-height: 40px !important;
     max-height: 110px !important;
@@ -237,7 +283,6 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anch
     box-shadow: none !important;
 }
 
-/* Round buttons for +, Mic, Send */
 div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anchor)>div[data-testid="stHorizontalBlock"]:last-of-type button {
     width: 40px !important;
     min-width: 40px !important;
@@ -252,7 +297,6 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anch
     justify-content: center !important;
 }
 
-/* Popover '+' button clean circle without arrow */
 div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anchor) [data-testid="stPopover"] button {
     background: #EEF2FF !important;
     color: #3730A3 !important;
@@ -265,7 +309,8 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anch
 }
 
 /* Gemini style Compact Horizontal Icon Popover (Camera | Gallery | Files) */
-div[data-testid="stPopoverBody"] {
+div[data-testid="stVerticalBlock"]:has(> div.element-container #palaj-input-anchor)~div div[data-testid="stPopoverBody"],
+div[data-testid="stPopoverBody"]:has(button[key="ico_cam"]) {
     width: auto !important;
     min-width: 175px !important;
     max-width: 210px !important;
@@ -285,7 +330,7 @@ div[data-testid="stPopoverBody"] [data-testid="stHorizontalBlock"] {
     gap: 8px !important;
 }
 
-div[data-testid="stPopoverBody"] button {
+div[data-testid="stPopoverBody"] [data-testid="stHorizontalBlock"] button {
     width: 44px !important;
     min-width: 44px !important;
     max-width: 44px !important;
@@ -309,7 +354,7 @@ div[data-testid="stPopoverBody"] button {
     }
 
     .slim-header {
-        font-size: 0.94rem !important;
+        font-size: 0.90rem !important;
         padding: 10px 8px !important;
     }
 

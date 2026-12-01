@@ -2,6 +2,6 @@ streamlit
 google-genai
 pillow
 fpdf2
-uharfbuzz
 matplotlib
-pymupdf
+folium
+streamlit-folium
