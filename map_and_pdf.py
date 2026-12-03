@@ -187,16 +187,16 @@ def build_pdf_bytes(messages):
 
 
 TALUKA_INFO = {
-    "kadi": {"guj": "કડી તાલુકો", "en": "Kadi", "center": (72.335, 23.297), "rx": 0.14, "ry": 0.11},
-    "jotana": {"guj": "જોટાણા તાલુકો", "en": "Jotana", "center": (72.135, 23.435), "rx": 0.11, "ry": 0.09},
-    "mahesana": {"guj": "મહેસાણા તાલુકો", "en": "Mahesana", "center": (72.369, 23.598), "rx": 0.16, "ry": 0.13},
-    "visnagar": {"guj": "વિસનગર તાલુકો", "en": "Visnagar", "center": (72.550, 23.698), "rx": 0.12, "ry": 0.10},
-    "unjha": {"guj": "ઊંઝા તાલુકો", "en": "Unjha", "center": (72.393, 23.803), "rx": 0.10, "ry": 0.08},
-    "vijapur": {"guj": "વિજાપુર તાલુકો", "en": "Vijapur", "center": (72.752, 23.562), "rx": 0.15, "ry": 0.12},
-    "vadnagar": {"guj": "વડનગર તાલુકો", "en": "Vadnagar", "center": (72.634, 23.788), "rx": 0.11, "ry": 0.09},
-    "kheralu": {"guj": "ખેરાલુ તાલુકો", "en": "Kheralu", "center": (72.615, 23.888), "rx": 0.12, "ry": 0.10},
-    "satlasana": {"guj": "સતલાસણા તાલુકો", "en": "Satlasana", "center": (72.825, 23.965), "rx": 0.14, "ry": 0.12},
-    "becharaji": {"guj": "બેચરાજી તાલુકો", "en": "Becharaji", "center": (72.041, 23.498), "rx": 0.15, "ry": 0.12},
+    "kadi": {"guj": "કડી તાલુકો", "en": "Kadi", "hq": "કડી", "center": (72.335, 23.297), "rx": 0.14, "ry": 0.11},
+    "jotana": {"guj": "જોટાણા તાલુકો", "en": "Jotana", "hq": "જોટાણા", "center": (72.135, 23.435), "rx": 0.11, "ry": 0.09},
+    "mahesana": {"guj": "મહેસાણા તાલુકો", "en": "Mahesana", "hq": "મહેસાણા", "center": (72.369, 23.598), "rx": 0.16, "ry": 0.13},
+    "visnagar": {"guj": "વિસનગર તાલુકો", "en": "Visnagar", "hq": "વિસનગર", "center": (72.550, 23.698), "rx": 0.12, "ry": 0.10},
+    "unjha": {"guj": "ઊંઝા તાલુકો", "en": "Unjha", "hq": "ઊંઝા", "center": (72.393, 23.803), "rx": 0.10, "ry": 0.08},
+    "vijapur": {"guj": "વિજાપુર તાલુકો", "en": "Vijapur", "hq": "વિજાપુર", "center": (72.752, 23.562), "rx": 0.15, "ry": 0.12},
+    "vadnagar": {"guj": "વડનગર તાલુકો", "en": "Vadnagar", "hq": "વડનગર", "center": (72.634, 23.788), "rx": 0.11, "ry": 0.09},
+    "kheralu": {"guj": "ખેરાલુ તાલુકો", "en": "Kheralu", "hq": "ખેરાલુ", "center": (72.615, 23.888), "rx": 0.12, "ry": 0.10},
+    "satlasana": {"guj": "સતલાસણા તાલુકો", "en": "Satlasana", "hq": "સતલાસણા", "center": (72.825, 23.965), "rx": 0.14, "ry": 0.12},
+    "becharaji": {"guj": "બેચરાજી તાલુકો", "en": "Becharaji", "hq": "બેચરાજી", "center": (72.041, 23.498), "rx": 0.15, "ry": 0.12},
 }
 
 KNOWN_VILLAGES_BY_TALUKA = {
@@ -432,9 +432,23 @@ def _parse_local_target_from_query(raw_query, spec=None):
     q = _clean_place_token(raw_query)
     ql = q.lower()
 
-    is_taluka_req = any(w in ql for w in ("taluka", "taluko", "taluk", "તાલુકા", "તાલુકો"))
-    is_district_req = any(w in ql for w in ("district", "jilla", "jillo", "જિલ્લા", "જિલ્લો"))
-    is_village_req = any(w in ql for w in ("village", "villages", "gam", "gamnu", "gamno", "ગામ", "ગામનો", "ગામના", "ગામનું"))
+    is_taluka_req = any(w in ql for w in ("taluka", "taluko", "taluk", "talukao",
+                                         "તાલુકા", "તાલુકો", "તાલુકાઓ"))
+    is_district_req = any(w in ql for w in ("district", "jilla", "jillo", "jillao",
+                                            "જિલ્લા", "જિલ્લો", "જિલ્લાઓ"))
+    is_village_req = any(w in ql for w in ("village", "villages", "gam", "gamnu", "gamno",
+                                           "ગામ", "ગામો", "ગામનો", "ગામના", "ગામનું"))
+
+    if is_district_req:
+        for key_k, (en_primary, en_alt, guj_label) in GUJ_TO_EN_DISTRICT.items():
+            if key_k.lower() in ql:
+                return {
+                    "kind": "district",
+                    "canonical": en_primary.lower(),
+                    "label_gu": f"{guj_label} જિલ્લો",
+                    "en_1": en_primary,
+                    "en_2": en_alt,
+                }
 
     if is_taluka_req:
         for alias_k, canonical_k in TALUKA_ALIASES.items():
@@ -448,40 +462,70 @@ def _parse_local_target_from_query(raw_query, spec=None):
                     "en_2": "Mehsana" if canonical_k == "mahesana" else td["en"],
                 }
 
-    if not is_taluka_req and not is_village_req:
-        for key_k, (en_primary, en_alt, guj_label) in GUJ_TO_EN_DISTRICT.items():
-            if key_k.lower() in ql:
-                return {
-                    "kind": "district",
-                    "canonical": en_primary.lower(),
-                    "label_gu": f"{guj_label} જિલ્લો",
-                    "en_1": en_primary,
-                    "en_2": en_alt,
-                }
-
     if is_taluka_req or is_district_req or is_village_req:
         cleaned = re.sub(
-            r"\b(taluka|taluko|taluk|district|jilla|jillo|village|villages|gam|gamnu|gamno|all|sathe|sath|no|na|ni|nu|naksho|map|banavi|apo|batavo|with|of|in|the|and|ane|ana|badhaj|badha|had|sarahdi|k|ke)\b",
-            " ",
-            ql,
-            flags=re.IGNORECASE
+            r"\b(taluka|taluko|taluk|talukao|district|jilla|jillo|jillao|village|villages|"
+            r"gam|gamnu|gamno|gamna|all|sathe|sath|no|na|ni|nu|naksho|naksha|map|"
+            r"banavi|banavo|apo|batavo|with|of|in|the|and|ane|ana|badhaj|badha|had|sarahdi|k|ke)\b",
+            " ", ql, flags=re.IGNORECASE
         )
-        cleaned = re.sub(r"(તાલુકાનો|તાલુકાના|તાલુકાની|તાલુકો|તાલુકા|ગામનો|ગામના|ગામનું|ગામ|નકશો|બનાવી|આપો|બતાવો|સાથે|બધાજ|બધા|અને|નો|ના|ની|નું)", " ", cleaned)
+        guj_patterns = [
+            "તાલુકાઓ", "તાલુકાનો", "તાલુકાના", "તાલુકાની", "તાલુકાનું", "તાલુકાને", "તાલુકો", "તાલુકા",
+            "જિલ્લાઓ", "જિલ્લાનો", "જિલ્લાના", "જિલ્લાની", "જિલ્લાનું", "જિલ્લાને", "જિલ્લો", "જિલ્લા",
+            "ગામોથી", "ગામોમાં", "ગામોને", "ગામોએ", "ગામોનો", "ગામોના", "ગામોની", "ગામોનું",
+            "ગામનો", "ગામના", "ગામની", "ગામનું", "ગામને", "ગામો", "ગામ",
+            "નકશાઓ", "નકશાનો", "નકશાના", "નકશો", "નકશા",
+            "બનાવો", "બનાવી", "બતાવો", "આપો", "આપ",
+            "સાથે", "સાથ", "માટે", "માં",
+            "બધાજ", "બધા", "બધીજ", "બધી", "બધું",
+            "અને", "નો", "ના", "ની", "નું", "ને",
+        ]
+        for pat in guj_patterns:
+            cleaned = re.sub(
+                r"(?<![\u0A80-\u0AFF])" + re.escape(pat) + r"(?![\u0A80-\u0AFF])",
+                " ", cleaned
+            )
+
         place_name = _clean_place_token(cleaned)
+
         if not place_name and spec:
-            leg = spec.get("legend") or []
-            if leg:
-                place_name = _clean_place_token(str(leg[0].get("label", "")).replace("તાલુકો", "").replace("ના ગામો", ""))
+            candidates = []
+            if spec.get("place"):
+                candidates.append(str(spec["place"]))
+            if spec.get("title"):
+                candidates.append(str(spec["title"]))
+            for leg in spec.get("legend") or []:
+                lbl = str(leg.get("label", "")).strip()
+                if lbl:
+                    candidates.append(lbl)
+            for c in candidates:
+                for pat in guj_patterns:
+                    c = re.sub(
+                        r"(?<![\u0A80-\u0AFF])" + re.escape(pat) + r"(?![\u0A80-\u0AFF])",
+                        " ", c
+                    )
+                c = _clean_place_token(c)
+                if c:
+                    place_name = c
+                    break
+
         if place_name:
-            kind_str = "taluka" if is_taluka_req else ("village" if is_village_req else "place")
-            lbl = f"{place_name} {'તાલુકો' if is_taluka_req else ('ગામ' if is_village_req else '')}".strip()
-            return {
-                "kind": kind_str,
-                "canonical": place_name.lower(),
-                "label_gu": lbl,
-                "en_1": place_name,
-                "en_2": place_name,
-            }
+            if is_taluka_req:
+                return {"kind": "taluka", "canonical": place_name.lower(),
+                        "label_gu": f"{place_name} તાલુકો",
+                        "en_1": place_name, "en_2": place_name}
+            elif is_district_req:
+                return {"kind": "district", "canonical": place_name.lower(),
+                        "label_gu": f"{place_name} જિલ્લો",
+                        "en_1": place_name, "en_2": place_name}
+            elif is_village_req:
+                return {"kind": "village", "canonical": place_name.lower(),
+                        "label_gu": f"{place_name} ગામ",
+                        "en_1": place_name, "en_2": place_name}
+            else:
+                return {"kind": "place", "canonical": place_name.lower(),
+                        "label_gu": place_name,
+                        "en_1": place_name, "en_2": place_name}
 
     return None
 
@@ -531,11 +575,11 @@ def fetch_any_local_geodata(kind, canonical, en_1, en_2):
             tc_lon, tc_lat = t_info["center"]
             t_ring = _build_organic_ring(tc_lon, tc_lat, t_info["rx"] * 0.72, t_info["ry"] * 0.72, seed_key=f"sub_{t_key}", steps=24)
             sub_polys.append({"name": t_info["guj"].replace(" તાલુકો", ""), "polys": [t_ring]})
-            villages.append({"lon": tc_lon, "lat": tc_lat, "name": f"{t_info['hq']} (તાલુકા મથક)", "type": "town" if idx_t == 2 else "village"})
+            t_hq_name = t_info.get("hq") or t_info["guj"].replace(" તાલુકો", "")
+            villages.append({"lon": tc_lon, "lat": tc_lat, "name": f"{t_hq_name} (તાલુકા મથક)", "type": "town" if idx_t == 2 else "village"})
 
         return {"main_polys": main_polys, "sub_polys": sub_polys, "villages": villages}
 
-    # kind == "taluka" or "place"
     t_info = TALUKA_INFO.get(canonical)
     if t_info:
         cx_b, cy_b = t_info["center"]
@@ -1066,18 +1110,12 @@ def render_message_with_visuals(content, image_bytes=None, msg_idx=0, math_svg=N
             key=f"dl_img_{msg_idx}"
         )
 
-    if effective_map_query and lt:
+    if effective_map_query and HAS_FOLIUM and lt:
         live_geo = fetch_any_local_geodata(lt["kind"], lt["canonical"], lt["en_1"], lt["en_2"])
-        html_map = build_interactive_local_html(lt["label_gu"], live_geo) if HAS_FOLIUM else None
+        html_map = build_interactive_local_html(lt["label_gu"], live_geo)
         if html_map:
             with st.expander(f"🌐 {lt['label_gu']} નો લાઈવ ઝૂમ નકશો (સરહદ, સિમ્બોલ અને ગામો જોવા ઝૂમ કરો)", expanded=True):
                 components.html(html_map, height=430, scrolling=False)
-        elif live_geo and live_geo.get("main_polys"):
-            pts = [pt for r in live_geo["main_polys"] for pt in r]
-            c_lon = sum(p[0] for p in pts) / len(pts)
-            c_lat = sum(p[1] for p in pts) / len(pts)
-            with st.expander(f"📍 {lt['label_gu']} જીઓ-લોકેશન વિગત (Lat / Lon)", expanded=True):
-                st.caption(f"કેન્દ્ર અક્ષાંશ-રેખાંશ (Lat, Lon): `{c_lat:.4f}, {c_lon:.4f}` | ગામ/સ્થળ: {len(live_geo.get('villages', []))}")
 
     if math_svg and not final_img:
         resp_math = make_svg_responsive(math_svg)
